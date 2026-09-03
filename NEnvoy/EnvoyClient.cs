@@ -39,11 +39,11 @@ public class EnvoyClient : IEnvoyClient
         var envoyxmlclient = GetEnvoyXmlClient(baseAddress);
         var envoyInfo = await GetEnvoyInfoAsync(envoyxmlclient, cancellationToken).ConfigureAwait(false);
 
-        var enphaseclient = RestService.For<IEnphase>(connectionInfo.EnphaseBaseUri);
+        var enphaseclient = RestService.ForGenerated<IEnphase>(connectionInfo.EnphaseBaseUri);
         var loginresult = await enphaseclient.LoginAsync(new EnphaseLoginRequest(connectionInfo.Username, connectionInfo.Password), cancellationToken).ConfigureAwait(false);
         if (string.Equals(loginresult.Message, "success", StringComparison.OrdinalIgnoreCase))
         {
-            var entrezclient = RestService.For<IEntrezEnphase>(connectionInfo.EnphaseEntrezBaseUri);
+            var entrezclient = RestService.ForGenerated<IEntrezEnphase>(connectionInfo.EnphaseEntrezBaseUri);
             var token = await entrezclient.RequestTokenAsync(new EnphaseTokenRequest(loginresult.SessionId, envoyInfo.Device.Serial, connectionInfo.Username), cancellationToken).ConfigureAwait(false);
 
             var session = EnvoySession.Create(baseAddress, connectionInfo.SessionTimeout, token);
@@ -58,10 +58,10 @@ public class EnvoyClient : IEnvoyClient
         => new($"https://{host}");
 
     private static IEnvoyJsonApi GetEnvoyJsonClient(Uri baseAddress, EnvoySession session)
-        => RestService.For<IEnvoyJsonApi>(GetUnsafeClient(baseAddress, session));
+        => RestService.ForGenerated<IEnvoyJsonApi>(GetUnsafeClient(baseAddress, session));
 
     private static IEnvoyXmlApi GetEnvoyXmlClient(Uri baseAddress)
-        => RestService.For<IEnvoyXmlApi>(GetUnsafeClient(baseAddress), new RefitSettings
+        => RestService.ForGenerated<IEnvoyXmlApi>(GetUnsafeClient(baseAddress), new RefitSettings
         {
             ContentSerializer = new XmlContentSerializer()
         });
