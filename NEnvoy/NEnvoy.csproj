@@ -8,7 +8,7 @@
 		<AnalysisLevel>latest</AnalysisLevel>
 		<EnableNETAnalyzers>true</EnableNETAnalyzers>
 		<Title>Enphase Envoy client library</Title>
-		<Authors>RobIII</Authors>
+		<Authors>† RobIII</Authors>
 		<Company>Devcorner.nl</Company>
 		<Description>Enphase Envoy client library</Description>
 		<PackageProjectUrl>https://github.com/RobThree/NEnvoy</PackageProjectUrl>
