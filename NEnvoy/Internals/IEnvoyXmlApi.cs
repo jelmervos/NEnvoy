@@ -1,4 +1,3 @@
-using NEnvoy.Models;
 using Refit;
 
 namespace NEnvoy.Internals;
@@ -6,5 +5,5 @@ namespace NEnvoy.Internals;
 internal interface IEnvoyXmlApi
 {
     [Get("/info.xml")]
-    Task<EnvoyInfo> GetEnvoyInfoAsync(CancellationToken cancellationToken = default);
+    Task<string> GetEnvoyInfoAsync(CancellationToken cancellationToken = default);
 }

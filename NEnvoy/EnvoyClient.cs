@@ -4,6 +4,8 @@ using NEnvoy.Internals.Models;
 using NEnvoy.Models;
 using Refit;
 using System.Net.Http.Headers;
+using System.Text.Json;
+using System.Xml.Linq;
 
 namespace NEnvoy;
 
@@ -39,11 +41,11 @@ public class EnvoyClient : IEnvoyClient
         var envoyxmlclient = GetEnvoyXmlClient(baseAddress);
         var envoyInfo = await GetEnvoyInfoAsync(envoyxmlclient, cancellationToken).ConfigureAwait(false);
 
-        var enphaseclient = RestService.ForGenerated<IEnphase>(connectionInfo.EnphaseBaseUri);
-        var loginresult = await enphaseclient.LoginAsync(new EnphaseLoginRequest(connectionInfo.Username, connectionInfo.Password), cancellationToken).ConfigureAwait(false);
+        var enphaseclient = GetEnphaseJsonClient(connectionInfo.EnphaseBaseUri);
+        EnphaseLoginResponse loginresult = await enphaseclient.LoginAsync(new EnphaseLoginRequest(connectionInfo.Username, connectionInfo.Password), cancellationToken).ConfigureAwait(false);
         if (string.Equals(loginresult.Message, "success", StringComparison.OrdinalIgnoreCase))
         {
-            var entrezclient = RestService.ForGenerated<IEntrezEnphase>(connectionInfo.EnphaseEntrezBaseUri);
+            var entrezclient = GetEntrezJsonClient(connectionInfo.EnphaseEntrezBaseUri);
             var token = await entrezclient.RequestTokenAsync(new EnphaseTokenRequest(loginresult.SessionId, envoyInfo.Device.Serial, connectionInfo.Username), cancellationToken).ConfigureAwait(false);
 
             var session = EnvoySession.Create(baseAddress, connectionInfo.SessionTimeout, token);
@@ -57,19 +59,43 @@ public class EnvoyClient : IEnvoyClient
     private static Uri CreateBaseUri(string host)
         => new($"https://{host}");
 
+    private static RefitSettings GetRefitSettingsForJson()
+    {
+        var jsonOptions = new JsonSerializerOptions
+        {
+            TypeInfoResolver = AppJsonSerializerContext.Default
+        };
+
+        return new RefitSettings
+        {
+            ContentSerializer = new SystemTextJsonContentSerializer(jsonOptions)
+        };
+    }
+
+    private static IEnphase GetEnphaseJsonClient(string hostUrl)
+        => RestService.ForGenerated<IEnphase>(hostUrl, GetRefitSettingsForJson());
+
+    private static IEntrezEnphase GetEntrezJsonClient(string hostUrl)
+        => RestService.ForGenerated<IEntrezEnphase>(hostUrl, GetRefitSettingsForJson());
+
     private static IEnvoyJsonApi GetEnvoyJsonClient(Uri baseAddress, EnvoySession session)
-        => RestService.ForGenerated<IEnvoyJsonApi>(GetUnsafeClient(baseAddress, session));
+        => RestService.ForGenerated<IEnvoyJsonApi>(GetUnsafeClient(baseAddress, session), GetRefitSettingsForJson());
 
     private static IEnvoyXmlApi GetEnvoyXmlClient(Uri baseAddress)
         => RestService.ForGenerated<IEnvoyXmlApi>(GetUnsafeClient(baseAddress), new RefitSettings
         {
             ContentSerializer = new XmlContentSerializer()
         });
-    private static Task<EnvoyInfo> GetEnvoyInfoAsync(IEnvoyXmlApi envoyClient, CancellationToken cancellationToken = default)
-        => envoyClient.GetEnvoyInfoAsync(cancellationToken);
+
+    private static async Task<EnvoyInfo> GetEnvoyInfoAsync(IEnvoyXmlApi envoyClient, CancellationToken cancellationToken = default)
+    {
+        var xmlString = await envoyClient.GetEnvoyInfoAsync(cancellationToken).ConfigureAwait(false);
+        var doc = XDocument.Parse(xmlString);
+        return EnvoyInfoXmlMapper.MapEnvoyInfoFromXml(doc);
+    }
 
     public Task<EnvoyInfo> GetEnvoyInfoAsync(CancellationToken cancellationToken = default)
-        => _envoyxmlclient.GetEnvoyInfoAsync(cancellationToken);
+        => GetEnvoyInfoAsync(_envoyxmlclient, cancellationToken);
 
     public Task<IEnumerable<ConsumptionReport>> GetConsumptionAsync(CancellationToken cancellationToken = default)
         => _envoyjsonclient.GetConsumptionAsync(cancellationToken);
