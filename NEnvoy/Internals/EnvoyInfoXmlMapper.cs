@@ -13,7 +13,7 @@ internal static class EnvoyInfoXmlMapper
         {
             Time = ParseUnixTime(root.Element("time")),
             WebTokens = (bool?)root.Element("web_tokens") ?? false,
-            Packages = root.Elements("package").Select(MapPackage).ToArray(),
+            Packages = [.. root.Elements("package").Select(MapPackage)],
             Device = MapDevice(root.Element("device")),
             BuildInfo = MapBuildInfo(root.Element("build_info"))
         };
