@@ -33,12 +33,12 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<PackageReference Include="PolySharp" Version="1.16.0">
+		<PackageReference Include="PolySharp" Version="1.17.1">
 			<PrivateAssets>all</PrivateAssets>
 			<IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
 		</PackageReference>
-		<PackageReference Include="Refit" Version="15.2.0" />
-		<PackageReference Include="Refit.Xml" Version="15.2.0" />
+		<PackageReference Include="Refit" Version="17.0.0" />
+		<PackageReference Include="Refit.Xml" Version="17.0.0" />
 	</ItemGroup>
 
 	<ItemGroup>
