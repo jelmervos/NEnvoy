@@ -37,8 +37,8 @@
 			<PrivateAssets>all</PrivateAssets>
 			<IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
 		</PackageReference>
-		<PackageReference Include="Refit" Version="17.0.0" />
-		<PackageReference Include="Refit.Xml" Version="17.0.0" />
+		<PackageReference Include="Refit" Version="18.1.0" />
+		<PackageReference Include="Refit.Xml" Version="18.1.0" />
 	</ItemGroup>
 
 	<ItemGroup>
