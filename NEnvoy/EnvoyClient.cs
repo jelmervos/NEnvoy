@@ -28,28 +28,40 @@ public class EnvoyClient : IEnvoyClient
     }
 
     public static EnvoyClient FromToken(string token, EnvoyConnectionInfo connectionInfo)
+        => FromToken(token, connectionInfo, options: null);
+
+    public static EnvoyClient FromToken(string token, EnvoyConnectionInfo connectionInfo, EnvoyClientOptions? options)
     {
         var baseuri = CreateBaseUri(connectionInfo.EnvoyHost);
         var session = EnvoySession.Create(baseuri, connectionInfo.SessionTimeout, token);
-        var envoyjsonclient = GetEnvoyJsonClient(baseuri, session);
-        return new(GetEnvoyXmlClient(baseuri), envoyjsonclient, session);
+        var envoyjsonclient = GetEnvoyJsonClient(baseuri, session, options);
+        return new(GetEnvoyXmlClient(baseuri, options), envoyjsonclient, session);
     }
 
-    public static async Task<EnvoyClient> FromLoginAsync(EnvoyConnectionInfo connectionInfo, CancellationToken cancellationToken = default)
+    public static Task<EnvoyClient> FromLoginAsync(EnvoyConnectionInfo connectionInfo, CancellationToken cancellationToken = default)
+        => FromLoginAsyncCore(connectionInfo, options: null, cancellationToken: cancellationToken);
+
+    public static Task<EnvoyClient> FromLoginAsync(EnvoyConnectionInfo connectionInfo, EnvoyClientOptions options, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return FromLoginAsyncCore(connectionInfo, options, cancellationToken);
+    }
+
+    private static async Task<EnvoyClient> FromLoginAsyncCore(EnvoyConnectionInfo connectionInfo, EnvoyClientOptions? options, CancellationToken cancellationToken)
     {
         var baseAddress = CreateBaseUri(connectionInfo.EnvoyHost);
-        var envoyxmlclient = GetEnvoyXmlClient(baseAddress);
+        var envoyxmlclient = GetEnvoyXmlClient(baseAddress, options);
         var envoyInfo = await GetEnvoyInfoAsync(envoyxmlclient, cancellationToken).ConfigureAwait(false);
 
-        var enphaseclient = GetEnphaseJsonClient(connectionInfo.EnphaseBaseUri);
+        var enphaseclient = GetEnphaseJsonClient(connectionInfo.EnphaseBaseUri, options);
         EnphaseLoginResponse loginresult = await enphaseclient.LoginAsync(new EnphaseLoginRequest(connectionInfo.Username, connectionInfo.Password), cancellationToken).ConfigureAwait(false);
         if (string.Equals(loginresult.Message, "success", StringComparison.OrdinalIgnoreCase))
         {
-            var entrezclient = GetEntrezJsonClient(connectionInfo.EnphaseEntrezBaseUri);
+            var entrezclient = GetEntrezJsonClient(connectionInfo.EnphaseEntrezBaseUri, options);
             var token = await entrezclient.RequestTokenAsync(new EnphaseTokenRequest(loginresult.SessionId, envoyInfo.Device.Serial, connectionInfo.Username), cancellationToken).ConfigureAwait(false);
 
             var session = EnvoySession.Create(baseAddress, connectionInfo.SessionTimeout, token);
-            var envoyjsonclient = GetEnvoyJsonClient(baseAddress, session);
+            var envoyjsonclient = GetEnvoyJsonClient(baseAddress, session, options);
 
             return new EnvoyClient(envoyxmlclient, envoyjsonclient, session);
         }
@@ -72,17 +84,17 @@ public class EnvoyClient : IEnvoyClient
         };
     }
 
-    private static IEnphase GetEnphaseJsonClient(string hostUrl)
-        => RestService.ForGenerated<IEnphase>(hostUrl, GetRefitSettingsForJson());
+    private static IEnphase GetEnphaseJsonClient(string hostUrl, EnvoyClientOptions? options)
+        => RestService.ForGenerated<IEnphase>(CreateHttpClient(new Uri(hostUrl), options), GetRefitSettingsForJson());
 
-    private static IEntrezEnphase GetEntrezJsonClient(string hostUrl)
-        => RestService.ForGenerated<IEntrezEnphase>(hostUrl, GetRefitSettingsForJson());
+    private static IEntrezEnphase GetEntrezJsonClient(string hostUrl, EnvoyClientOptions? options)
+        => RestService.ForGenerated<IEntrezEnphase>(CreateHttpClient(new Uri(hostUrl), options), GetRefitSettingsForJson());
 
-    private static IEnvoyJsonApi GetEnvoyJsonClient(Uri baseAddress, EnvoySession session)
-        => RestService.ForGenerated<IEnvoyJsonApi>(GetUnsafeClient(baseAddress, session), GetRefitSettingsForJson());
+    private static IEnvoyJsonApi GetEnvoyJsonClient(Uri baseAddress, EnvoySession session, EnvoyClientOptions? options)
+        => RestService.ForGenerated<IEnvoyJsonApi>(CreateHttpClient(baseAddress, options, session, isEnvoyClient: true), GetRefitSettingsForJson());
 
-    private static IEnvoyXmlApi GetEnvoyXmlClient(Uri baseAddress)
-        => RestService.ForGenerated<IEnvoyXmlApi>(GetUnsafeClient(baseAddress), new RefitSettings
+    private static IEnvoyXmlApi GetEnvoyXmlClient(Uri baseAddress, EnvoyClientOptions? options)
+        => RestService.ForGenerated<IEnvoyXmlApi>(CreateHttpClient(baseAddress, options, isEnvoyClient: true), new RefitSettings
         {
             ContentSerializer = new XmlContentSerializer()
         });
@@ -147,41 +159,61 @@ public class EnvoyClient : IEnvoyClient
     public Task<Home> GetHomeAsync(CancellationToken cancellationToken = default)
         => _envoyjsonclient.GetHomeAsync(cancellationToken);
 
-    // Returns an HttpClient that ignores SSL errors since Envoy uses self-signed certificates
-    private static HttpClient GetUnsafeClient(Uri baseAddress, EnvoySession? session = null)
+    private static HttpClient CreateHttpClient(Uri baseAddress, EnvoyClientOptions? options, EnvoySession? session = null, bool isEnvoyClient = false)
     {
-        var handler = new EnvoyHttpClientHandler(session)
+        var handlerFactory = options?.HttpMessageHandlerFactory;
+        HttpMessageHandler handler;
+        if (handlerFactory != null)
         {
-            ServerCertificateCustomValidationCallback = (message, cert, chain, sslErrors) => true,
-        };
-        if (session?.CookieContainer != null)
-        {
-            handler.CookieContainer = session.CookieContainer;
-            handler.UseCookies = true;
+            handler = handlerFactory(baseAddress) ?? throw new InvalidOperationException("The HTTP message handler factory returned null.");
         }
+        else
+        {
+            var defaultHandler = new HttpClientHandler();
+            if (isEnvoyClient)
+            {
+                // Envoy uses self-signed certificates.
+                defaultHandler.ServerCertificateCustomValidationCallback = (message, cert, chain, sslErrors) => true;
+            }
+            handler = defaultHandler;
+        }
+
+        if (session != null)
+        {
+            switch (handler)
+            {
+                case HttpClientHandler httpClientHandler:
+                    httpClientHandler.CookieContainer = session.CookieContainer;
+                    httpClientHandler.UseCookies = true;
+                    break;
+                case SocketsHttpHandler socketsHttpHandler:
+                    socketsHttpHandler.CookieContainer = session.CookieContainer;
+                    socketsHttpHandler.UseCookies = true;
+                    break;
+            }
+            handler = new EnvoyHttpClientHandler(session, handler);
+        }
+
         var client = new HttpClient(handler)
         {
             BaseAddress = baseAddress
         };
+        options?.ConfigureHttpClient?.Invoke(client);
         return client;
     }
 
-    private class EnvoyHttpClientHandler(EnvoySession? session) : HttpClientHandler
+    private sealed class EnvoyHttpClientHandler(EnvoySession session, HttpMessageHandler innerHandler) : DelegatingHandler(innerHandler)
     {
-        private readonly EnvoySession? _session = session;
-
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            if (_session != null)
+            if (session.Expired)
             {
-                if (_session.Expired)
-                {
-                    var authrequest = new HttpRequestMessage(HttpMethod.Post, new Uri(_session.BaseAddress, "/auth/check_jwt"));
-                    authrequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _session.Token);
-                    (await base.SendAsync(authrequest, cancellationToken).ConfigureAwait(false)).EnsureSuccessStatusCode();
-                }
-                _session.UpdateLastRequest();
+                using var authRequest = new HttpRequestMessage(HttpMethod.Post, new Uri(session.BaseAddress, "/auth/check_jwt"));
+                authRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Token);
+                using var authResponse = await base.SendAsync(authRequest, cancellationToken).ConfigureAwait(false);
+                authResponse.EnsureSuccessStatusCode();
             }
+            session.UpdateLastRequest();
             return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
         }
     }

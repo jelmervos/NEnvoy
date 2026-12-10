@@ -55,6 +55,22 @@ var ci = new ConnectionInfo("user@gmail.com", "sup3rs3cet", EnphaseBaseUri: "htt
 var ci = new ConnectionInfo("user@gmail.com", "sup3rs3cet", EnphaseEntrezBaseUri: "https://entrez-new.enphaseenergy.com");
 ```
 
+### HTTP configuration
+
+Both client factory methods have overloads that accept `EnvoyClientOptions`. The HTTP client configuration is applied to Envoy API calls as well as the login and token requests:
+
+```c#
+var httpOptions = new EnvoyClientOptions
+{
+    ConfigureHttpClient = httpClient => httpClient.Timeout = TimeSpan.FromSeconds(60)
+};
+var client = await EnvoyClient.FromLoginAsync(ci, httpOptions, cancellationToken).ConfigureAwait(false);
+// Or, when restoring a saved token:
+var clientFromToken = EnvoyClient.FromToken(token, ci, httpOptions);
+```
+
+To provide a custom transport, set `HttpMessageHandlerFactory`. It receives the target base URI, is called for each HTTP client, and must return a new handler each time. Replacing the default handler also means custom transports must configure any required Envoy certificate validation themselves. The existing factory overloads remain available and use the default HTTP configuration.
+
 ## Contributing
 
 Yes please! Implement any of the methods and make a PR and we'll take it from there.
